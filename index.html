@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Klasifikasi Gambar — TensorFlow.js</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 860px; margin: 36px auto; padding: 0 18px; color: #1f2937; background: #f8fafc; }
+    .card { border: 1px solid #d1d5db; border-radius: 12px; padding: 24px; box-shadow: 0 2px 10px #0000000d; }
+    input, button { font: inherit; margin-top: 12px; }
+    button { background: #2563eb; color: white; border: 0; border-radius: 7px; padding: 11px 18px; cursor: pointer; }
+    button:disabled { background: #93c5fd; cursor: wait; }
+    #preview { display: none; max-width: 100%; max-height: 320px; margin-top: 18px; border-radius: 8px; }
+    #result { margin-top: 20px; padding: 14px; background: #eff6ff; border-radius: 8px; display: none; }
+    #classResult { margin: 0; font-size: 1.15rem; }
+    #probabilities { margin-top: 14px; display: grid; gap: 10px; }
+    .probability-row { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(100px, 2fr) 64px; align-items: center; gap: 10px; font-size: .94rem; }
+    .probability-row.winner { font-weight: 700; color: #1d4ed8; }
+    .probability-row > span:first-child { overflow-wrap: anywhere; }
+    .model-settings { margin: 0 0 22px; padding: 14px 16px; border: 1px solid #d1d5db; border-radius: 8px; }
+    .model-settings summary { cursor: pointer; font-weight: 700; }
+    .settings-help { color: #4b5563; margin: 10px 0; font-size: .91rem; }
+    #classCount { margin-left: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #classLabels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 10px; margin-top: 12px; }
+    .label-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+    .model-settings input { box-sizing: border-box; padding: 7px 8px; border: 1px solid #9ca3af; border-radius: 5px; }
+    .label-row input { margin: 0; width: 100%; }
+    #classStatus { margin-bottom: 0; }
+    #classStatus[data-error] { color: #991b1b; }
+    .track { height: 12px; overflow: hidden; background: #dbeafe; border-radius: 999px; }
+    .bar { height: 100%; background: #60a5fa; border-radius: inherit; transition: width .25s ease; }
+    .winner .bar { background: #2563eb; }
+    .probability-value { text-align: right; font-variant-numeric: tabular-nums; }
+    .architecture { margin-top: 28px; padding-top: 20px; border-top: 1px solid #d1d5db; }
+    .architecture h2 { font-size: 1.2rem; margin: 0 0 8px; }
+    .architecture p { margin-top: 0; color: #4b5563; }
+    .architecture svg { width: 100%; height: auto; display: block; }
+    .arch-box { fill: #eff6ff; stroke: #93c5fd; stroke-width: 1.5; }
+    .arch-model { fill: #ecfdf5; stroke: #6ee7b7; stroke-width: 1.5; }
+    .arch-output { fill: #fefce8; stroke: #fde047; stroke-width: 1.5; }
+    .arch-text { fill: #1f2937; font-size: 13px; font-weight: 700; text-anchor: middle; }
+    .arch-subtext { fill: #4b5563; font-size: 11px; text-anchor: middle; }
+    .arch-arrow { stroke: #64748b; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    .warning { font-size: .88rem; color: #6b7280; margin-top: 24px; }
+    @media (max-width: 560px) { .card { padding: 18px; } .probability-row { grid-template-columns: 1fr 64px; } .track { grid-column: 1 / -1; grid-row: 2; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Klasifikasi Gambar</h1>
+    <p>Pilih satu gambar. Model TensorFlow.js berjalan langsung di browser.</p>
+
+    <details class="model-settings" open>
+      <summary>Pengaturan kelas model</summary>
+      <p id="classHelp" class="settings-help">Jumlah kelas awal mengikuti model.json. Edit nama pada setiap indeks sesuai urutan keluaran model, mulai dari indeks 0.</p>
+      <div>Jumlah kelas <output id="classCount" aria-label="Jumlah kelas dari model.json">—</output></div>
+      <div id="classLabels"></div>
+      <p id="classStatus" class="settings-help" role="status"></p>
+    </details>
+
+    <label for="image">Gambar (maks. 10 MB)</label><br>
+    <input id="image" type="file" accept="image/jpeg,image/png,image/webp">
+    <br><button id="predictButton" type="button" disabled>Klasifikasikan gambar</button>
+
+    <img id="preview" alt="Pratinjau gambar yang dipilih">
+    <section id="result" aria-live="polite">
+      <p id="classResult"></p>
+      <div id="probabilities"></div>
+    </section>
+
+    <section class="architecture" aria-labelledby="architectureTitle">
+      <h2 id="architectureTitle">Arsitektur Program</h2>
+      <p>Alur aplikasi berjalan sepenuhnya di browser setelah Apache/XAMPP menyajikan berkas web.</p>
+      <svg viewBox="0 0 800 180" role="img" aria-labelledby="architectureSvgTitle architectureSvgDesc">
+        <title id="architectureSvgTitle">Diagram arsitektur program TensorFlow.js</title>
+        <desc id="architectureSvgDesc">Pengguna memilih gambar, Apache XAMPP menyajikan halaman, TensorFlow.js memuat model, lalu browser menampilkan seluruh probabilitas kelas.</desc>
+        <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" /></marker></defs>
+        <path class="arch-arrow" d="M 158 80 H 235" /><path class="arch-arrow" d="M 355 80 H 435" /><path class="arch-arrow" d="M 555 80 H 635" />
+        <rect class="arch-box" x="18" y="45" width="140" height="70" rx="10" /><text class="arch-text" x="88" y="73">Pengguna</text><text class="arch-subtext" x="88" y="93">Pilih gambar</text>
+        <rect class="arch-box" x="235" y="45" width="120" height="70" rx="10" /><text class="arch-text" x="295" y="73">XAMPP</text><text class="arch-subtext" x="295" y="93">Apache + index.html</text>
+        <rect class="arch-model" x="435" y="35" width="120" height="90" rx="10" /><text class="arch-text" x="495" y="65">TensorFlow.js</text><text class="arch-subtext" x="495" y="85">model.json</text><text class="arch-subtext" x="495" y="102">+ bobot model</text>
+        <rect class="arch-output" x="635" y="35" width="145" height="90" rx="10" /><text class="arch-text" x="707" y="65">Hasil Browser</text><text class="arch-subtext" x="707" y="85">Label tertinggi</text><text class="arch-subtext" x="707" y="102" id="architectureClasses">Probabilitas kelas</text>
+        <text class="arch-subtext" x="400" y="160">Semua proses prediksi berlangsung lokal di browser</text>
+      </svg>
+    </section>
+    <p class="warning">Untuk pembelajaran, bukan diagnosis medis atau pengganti tenaga kesehatan.</p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script>
+    const MODEL_URL = "tfjs_model/model.json";
+    const DEFAULT_LABELS = ["Abrasion", "Aphtous Stomatitis", "Healthy Mouth", "Oral Cancer", "Periodontitis"];
+    const imageInput = document.getElementById("image");
+    const preview = document.getElementById("preview");
+    const result = document.getElementById("result");
+    const classResult = document.getElementById("classResult");
+    const probabilitiesElement = document.getElementById("probabilities");
+    const button = document.getElementById("predictButton");
+
+    const classCountDisplay = document.getElementById("classCount");
+    const labelsElement = document.getElementById("classLabels");
+    const classStatus = document.getElementById("classStatus");
+    const architectureClasses = document.getElementById("architectureClasses");
+    const SETTINGS_KEY = `tfjs-class-settings:${location.pathname}:${MODEL_URL}`;
+
+    let model;
+    let outputCount;
+    let previewUrl;
+    let lastProbabilities;
+    const savedSettings = loadSettings();
+    let labels = [];
+
+    function loadSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+        if (saved && Number.isSafeInteger(saved.count) && saved.count >= 2 &&
+            Array.isArray(saved.labels) && saved.labels.length >= saved.count &&
+            saved.labels.every((label) => typeof label === "string")) {
+          return saved;
+        }
+      } catch {
+        // The page still works if local storage is unavailable.
+      }
+      return null;
+    }
+
+    function saveSettings() {
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({ count: outputCount, labels }));
+      } catch {
+        // Keep the current session's settings in memory.
+      }
+    }
+
+    function displayLabel(index) {
+      return labels[index]?.trim() || `Kelas ${index + 1}`;
+    }
+
+    function renderLabelFields() {
+      classCountDisplay.textContent = outputCount;
+      classStatus.textContent = `${outputCount} kelas terdeteksi dari model.json. Label kosong ditampilkan sebagai Kelas 1, Kelas 2, dan seterusnya.`;
+      architectureClasses.textContent = `${outputCount} probabilitas kelas`;
+      const fields = document.createDocumentFragment();
+      for (let index = 0; index < outputCount; index += 1) {
+        const row = document.createElement("label");
+        row.className = "label-row";
+        const position = document.createElement("span");
+        position.textContent = `Indeks ${index}`;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = labels[index] ?? "";
+        input.placeholder = `Kelas ${index + 1}`;
+        input.addEventListener("input", () => {
+          labels[index] = input.value;
+          saveSettings();
+          if (lastProbabilities) showProbabilities(lastProbabilities);
+        });
+        row.append(position, input);
+        fields.append(row);
+      }
+      labelsElement.replaceChildren(fields);
+    }
+
+    function showMessage(message) {
+      classResult.textContent = message;
+      probabilitiesElement.innerHTML = "";
+      result.style.display = "block";
+    }
+
+    function showProbabilities(probabilities) {
+      const winner = probabilities.reduce((best, score, index) => score > probabilities[best] ? index : best, 0);
+      const heading = document.createElement("strong");
+      heading.textContent = `Hasil utama: ${displayLabel(winner)}`;
+      classResult.replaceChildren(heading);
+      const rows = probabilities.map((score, index) => {
+        const percent = score * 100;
+        const row = document.createElement("div");
+        row.className = index === winner ? "probability-row winner" : "probability-row";
+        const label = document.createElement("span");
+        label.textContent = displayLabel(index);
+        const track = document.createElement("div");
+        track.className = "track";
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        bar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+        track.append(bar);
+        const probability = document.createElement("span");
+        probability.className = "probability-value";
+        probability.textContent = `${percent.toFixed(2)}%`;
+        row.append(label, track, probability);
+        return row;
+      });
+      probabilitiesElement.replaceChildren(...rows);
+      result.style.display = "block";
+    }
+
+    function predictVector(activeModel, input) {
+      const scores = activeModel.predict(input);
+      const shape = scores?.shape;
+      if (!shape || !(shape.length === 1 || (shape.length === 2 && shape[0] === 1)) || scores.size < 2) {
+        throw new Error("Model harus menghasilkan satu vektor keluaran dengan satu skor per kelas.");
+      }
+      return scores;
+    }
+
+    function classCountFromJson(config) {
+      const outputs = Object.values(config?.signature?.outputs ?? {});
+      const dimensions = outputs.length === 1 ? outputs[0]?.tensorShape?.dim : undefined;
+      if (!Array.isArray(dimensions) || ![1, 2].includes(dimensions.length)) return undefined;
+      if (dimensions.length === 2 && ![-1, 1].includes(Number(dimensions[0]?.size))) return undefined;
+      const count = Number(dimensions[dimensions.length - 1]?.size);
+      return Number.isSafeInteger(count) && count >= 2 ? count : undefined;
+    }
+
+    async function loadModel() {
+      showMessage("Memuat model TensorFlow.js…");
+      classStatus.textContent = "Membaca jumlah kelas dari model.json…";
+      const response = await fetch(MODEL_URL);
+      if (!response.ok) throw new Error(`model.json tidak dapat dibaca (HTTP ${response.status}).`);
+      const responseForModel = response.clone();
+      outputCount = classCountFromJson(await response.json());
+      if (outputCount === undefined) {
+        throw new Error("model.json tidak mencantumkan jumlah kelas yang valid pada signature.outputs.");
+      }
+      if (savedSettings?.count === outputCount) {
+        labels = savedSettings.labels.slice(0, outputCount);
+      } else if (outputCount === DEFAULT_LABELS.length) {
+        labels = [...DEFAULT_LABELS];
+      } else {
+        labels = Array(outputCount).fill("");
+      }
+      renderLabelFields();
+
+      // Reuse the metadata response; TensorFlow.js still fetches the weight files.
+      const modelUrl = new URL(MODEL_URL, document.baseURI).href;
+      const candidate = await tf.loadGraphModel(MODEL_URL, {
+        fetchFunc: (input, options) => new URL(input, document.baseURI).href === modelUrl
+          ? responseForModel.clone() : fetch(input, options),
+      });
+      try {
+        const actualCount = tf.tidy(() => predictVector(candidate, tf.zeros([1, 224, 224, 3])).size);
+        if (outputCount !== actualCount) {
+          throw new Error(`model.json menetapkan ${outputCount} kelas, tetapi model menghasilkan ${actualCount} skor.`);
+        }
+      } catch (error) {
+        candidate.dispose();
+        throw error;
+      }
+      model = candidate;
+      button.disabled = false;
+      showMessage("Model siap. Pilih gambar untuk klasifikasi.");
+    }
+
+    imageInput.addEventListener("change", () => {
+      const file = imageInput.files[0];
+      lastProbabilities = undefined;
+      result.style.display = "none";
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = undefined;
+      if (!file) {
+        preview.removeAttribute("src");
+        preview.style.display = "none";
+        return;
+      }
+      previewUrl = URL.createObjectURL(file);
+      preview.src = previewUrl;
+      preview.style.display = "block";
+    });
+
+    button.addEventListener("click", async () => {
+      const file = imageInput.files[0];
+      if (!file) { showMessage("Pilih gambar terlebih dahulu."); return; }
+      if (!model || button.disabled) return;
+      button.disabled = true;
+      lastProbabilities = undefined;
+      showMessage("Memproses gambar…");
+      try {
+        await preview.decode();
+        if (imageInput.files[0] !== file) return;
+        const probabilities = tf.tidy(() => {
+          // Model asli memiliki layer Rescaling; gunakan piksel RGB 0–255, tanpa /255.
+          const pixels = tf.browser.fromPixels(preview).toFloat();
+          const resized = tf.image.resizeBilinear(pixels, [224, 224]);
+          return Array.from(predictVector(model, resized.expandDims(0)).dataSync());
+        });
+        if (probabilities.length !== outputCount || probabilities.some((score) => !Number.isFinite(score))) {
+          throw new Error("Keluaran model tidak sesuai dengan jumlah kelas atau memuat skor tidak valid.");
+        }
+        lastProbabilities = probabilities;
+        showProbabilities(probabilities);
+      } catch (error) {
+        if (imageInput.files[0] === file) showMessage(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    loadModel().catch((error) => {
+      if (outputCount === undefined) {
+        classStatus.textContent = error.message;
+        classStatus.setAttribute("data-error", "");
+      }
+      showMessage("Model belum dapat dimuat: " + error.message);
+    });
+  </script>
+</body>
+</html>
